@@ -9,6 +9,7 @@ import {
   sortHomeNodes,
   type HomeSortDirection,
   type HomeSortField,
+  type OfflinePosition,
 } from "@/utils/homeSort";
 
 interface Params {
@@ -17,10 +18,10 @@ interface Params {
   direction: HomeSortDirection;
   nameByUuid: Map<string, string>;
   priceByUuid: Map<string, number | null>;
-  groupOrder: readonly string[];
-  prioritizeGroupOrder: boolean;
-  /** 离线节点排最前面（设置项 offlineNodesFirst）。 */
-  offlineFirst?: boolean;
+  /** 离线节点放哪儿（设置项 offlineNodesPosition）。 */
+  offlinePosition?: OfflinePosition;
+  groupOrder?: readonly string[];
+  prioritizeGroupOrder?: boolean;
 }
 
 const EMPTY_NUMBER_MAP = new Map<string, number>();
@@ -34,13 +35,13 @@ export function useHomeNodeOrder({
   direction,
   nameByUuid,
   priceByUuid,
-  groupOrder,
-  prioritizeGroupOrder,
-  offlineFirst = false,
+  offlinePosition = "last",
+  groupOrder = [],
+  prioritizeGroupOrder = false,
 }: Params): HomeNodeSummary[] {
-  // 定时重排跑在 effect 里；设置改了靠 ref 带进去，重开定时器时立即按新配置重排。
-  const offlineFirstRef = useRef(offlineFirst);
-  offlineFirstRef.current = offlineFirst;
+  // 定时重排跑在 effect 里（依赖只有 field/direction），设置改了靠 ref 带进去，不必重开定时器。
+  const offlinePositionRef = useRef(offlinePosition);
+  offlinePositionRef.current = offlinePosition;
   const groupOrderRef = useRef(groupOrder);
   groupOrderRef.current = groupOrder;
   const prioritizeGroupOrderRef = useRef(prioritizeGroupOrder);
@@ -78,7 +79,7 @@ export function useHomeNodeOrder({
       speedAvgByUuid: EMPTY_NUMBER_MAP,
       priceByUuid,
       speedActive: EMPTY_SET,
-      offlineFirst,
+      offlinePosition,
       groupOrder,
       prioritizeGroupOrder,
     });
@@ -88,7 +89,7 @@ export function useHomeNodeOrder({
     nodes,
     nameByUuid,
     priceByUuid,
-    offlineFirst,
+    offlinePosition,
     groupOrder,
     prioritizeGroupOrder,
   ]);
@@ -120,7 +121,7 @@ export function useHomeNodeOrder({
         speedAvgByUuid: avg,
         priceByUuid: EMPTY_PRICE_MAP,
         speedActive: next,
-        offlineFirst: offlineFirstRef.current,
+        offlinePosition: offlinePositionRef.current,
         groupOrder: groupOrderRef.current,
         prioritizeGroupOrder: prioritizeGroupOrderRef.current,
       });
@@ -140,15 +141,9 @@ export function useHomeNodeOrder({
   const speedOrder = useMemo(
     () =>
       field === "speed"
-        ? reconcileSpeedOrder(
-            nodes,
-            speedUuids,
-            offlineFirst,
-            groupOrder,
-            prioritizeGroupOrder,
-          )
+        ? reconcileSpeedOrder(nodes, speedUuids, offlinePosition, groupOrder, prioritizeGroupOrder)
         : null,
-    [field, nodes, speedUuids, offlineFirst, groupOrder, prioritizeGroupOrder],
+    [field, nodes, speedUuids, offlinePosition, groupOrder, prioritizeGroupOrder],
   );
 
   return (field === "speed" ? speedOrder : stableOrder) ?? nodes;

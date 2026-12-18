@@ -110,7 +110,7 @@ import {
   getDefaultOverviewRatingLabelText,
   type OverviewRatingKind,
 } from "@/utils/overviewRating";
-import { HOME_SORT_FIELDS, homeSortFieldLabel } from "@/utils/homeSort";
+import { HOME_SORT_FIELDS, OFFLINE_POSITIONS, homeSortFieldLabel } from "@/utils/homeSort";
 
 const APPEARANCE_OPTIONS = [
   // label 写成 getter：每次读都按当前界面语言取。
@@ -317,7 +317,7 @@ function pickManagedThemeSettings(settings: ResolvedThemeSettings) {
     homeSortField: settings.homeSortField,
     homeSortDirection: settings.homeSortDirection,
     prioritizeHomeGroupSort: settings.prioritizeHomeGroupSort,
-    offlineNodesFirst: settings.offlineNodesFirst,
+    offlineNodesPosition: settings.offlineNodesPosition,
     showCostSummary: settings.showCostSummary,
     renewalReminderDays: settings.renewalReminderDays,
     showOverviewRatings: settings.showOverviewRatings,
@@ -1902,27 +1902,22 @@ export function ThemeManage() {
                       </button>
                     </div>
                   </div>
-                  <div>
+                  <div className="setting-segment-slot">
                     <div className="setting-subhead">
                       <span className="setting-subhead-title">{t("settings.offlineNodes")}</span>
                     </div>
                     <div className="instance-segmented is-prominent is-even" role="group" aria-label={t("settings.offlinePosition")}>
-                      <button
-                        type="button"
-                        data-active={!draft.offlineNodesFirst ? "true" : "false"}
-                        aria-pressed={!draft.offlineNodesFirst}
-                        onClick={() => patch("offlineNodesFirst", false)}
-                      >
-                        {t("settings.offlineLast")}
-                      </button>
-                      <button
-                        type="button"
-                        data-active={draft.offlineNodesFirst ? "true" : "false"}
-                        aria-pressed={draft.offlineNodesFirst}
-                        onClick={() => patch("offlineNodesFirst", true)}
-                      >
-                        {t("settings.offlineFirst")}
-                      </button>
+                      {OFFLINE_POSITIONS.map((position) => (
+                        <button
+                          key={position}
+                          type="button"
+                          data-active={draft.offlineNodesPosition === position ? "true" : "false"}
+                          aria-pressed={draft.offlineNodesPosition === position}
+                          onClick={() => patch("offlineNodesPosition", position)}
+                        >
+                          {t(`settings.offline.${position}`)}
+                        </button>
+                      ))}
                     </div>
                   </div>
                   <div className="min-w-0">

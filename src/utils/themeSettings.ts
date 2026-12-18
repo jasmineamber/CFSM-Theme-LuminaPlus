@@ -17,8 +17,10 @@ import {
   HOME_SORT_NATURAL_DIRECTION,
   isHomeSortDirection,
   isHomeSortField,
+  isOfflinePosition,
   type HomeSortDirection,
   type HomeSortField,
+  type OfflinePosition,
 } from "@/utils/homeSort";
 import {
   DEFAULT_HOMEPAGE_MULTI_PING_TASK_IDS,
@@ -70,8 +72,8 @@ export interface ResolvedThemeSettings {
   homeSortDirection: HomeSortDirection;
   /** 首页节点先按分组栏顺序排列，再在组内应用当前排序维度。 */
   prioritizeHomeGroupSort: boolean;
-  /** 离线节点排最前面；默认 false = 置底。 */
-  offlineNodesFirst: boolean;
+  /** 离线节点放哪儿；默认置底。 */
+  offlineNodesPosition: OfflinePosition;
   showCostSummary: boolean;
   /** 还有几天到期开始提醒；0 = 不提醒。 */
   renewalReminderDays: number;
@@ -121,7 +123,7 @@ export const DEFAULT_THEME_SETTINGS: ResolvedThemeSettings = {
   homeSortField: "default",
   homeSortDirection: HOME_SORT_NATURAL_DIRECTION.default,
   prioritizeHomeGroupSort: false,
-  offlineNodesFirst: false,
+  offlineNodesPosition: "last",
   showCostSummary: true,
   renewalReminderDays: DEFAULT_RENEWAL_REMINDER_DAYS,
   showOverviewRatings: true,
@@ -286,7 +288,12 @@ export function normalizeThemeSettings(
     enableHomeSort: enabledUnlessFalse(settings?.enableHomeSort),
     ...normalizeHomeSortDefault(settings?.homeSortField, settings?.homeSortDirection),
     prioritizeHomeGroupSort: settings?.prioritizeHomeGroupSort === true,
-    offlineNodesFirst: settings?.offlineNodesFirst === true,
+    // v1.2.24 及以前是布尔 offlineNodesFirst（只有最后 / 最前）：没有新键时按老键折算。
+    offlineNodesPosition: isOfflinePosition(settings?.offlineNodesPosition)
+      ? settings.offlineNodesPosition
+      : settings?.offlineNodesFirst === true
+        ? "first"
+        : DEFAULT_THEME_SETTINGS.offlineNodesPosition,
     // 老配置里资产入口是两个开关（卡内按钮 / 悬浮按钮），合并成一个：任一开着就还给入口，
     // 放哪儿由首页自己判断（总览显示时放卡内，否则悬浮）。
     showCostSummary:

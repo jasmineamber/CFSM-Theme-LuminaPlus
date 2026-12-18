@@ -39,13 +39,16 @@ export interface PingLossSample {
  * 必须用加权平均（lost/total），不能像延迟那样取桶内极值：一桶里出现一次 100% 丢包
  * 就把整段染红，读者会以为断了几分钟。
  *
- * 对齐方式是「就近归入最接近的目标时刻」——降采样用的是等宽时间桶，桶心即目标时刻，
- * 就近归并与原桶划分至多差一格，而一格在屏幕上不到 1px。
+ * 归到哪一格由 `resolveIndex` 说了算：Ping 图传的是折线降采样时每个原始时刻落进的那一格，色带和折线才是同一套分桶。
+ * 不传（或它答不上来）才退回「就近归入最接近的目标时刻」。**只靠就近不行**：降采样后每格的时刻是格内样本时间的平均、不是桶心，
+ * 行距不匀时（站长站点 6 小时档是 60 秒、120 秒交替）一格里的两个样本会分别被左右两格「抢走」，这一格落空，
+ * 色带上就多出一段没有数据的缺口，其实历史一行没少（2026-11-12 站长截图，Oracle-sjc 6 小时档复现出 2 格）。
  * 返回值与 targetTimes 等长：该格没有任何样本时是 null（无数据），有样本才是百分比。
  */
 export function bucketPingLoss(
   samples: PingLossSample[],
   targetTimes: number[],
+  resolveIndex?: (time: number) => number | undefined,
 ): Array<number | null> {
   const out = new Array<number | null>(targetTimes.length).fill(null);
   if (targetTimes.length === 0 || samples.length === 0) return out;
@@ -55,7 +58,11 @@ export function bucketPingLoss(
 
   for (const sample of samples) {
     if (!Number.isFinite(sample.time) || sample.total <= 0) continue;
-    const index = nearestIndex(targetTimes, sample.time);
+    const resolved = resolveIndex?.(sample.time);
+    const index =
+      resolved != null && resolved >= 0 && resolved < targetTimes.length
+        ? resolved
+        : nearestIndex(targetTimes, sample.time);
     lost[index] += sample.lost;
     total[index] += sample.total;
   }
@@ -69,15 +76,25 @@ export function bucketPingLoss(
 }
 
 /**
+ * 首尾两格最多往横轴边缘铺几个常规点距。3：站长站点各档位首尾离边缘实测最多 0.9 格（2026-11-30），
+ * 6 小时起后端缓存 5~15 分钟再加最多约 2 格。
+ */
+const EDGE_FILL_CELLS = 3;
+
+/**
  * 丢包色带上每一格在时间轴上占的范围 `[起, 止]`；没有采样的格是 null。
  *
  * 相邻两格都有数据时各占到中点，中间不留缝。**旁边那格没数据（断档、数组两端）时最多只占半个常规点距**：
  * 原来一律占到中点，节点断了两个多小时再恢复，恢复后第一格会往回涂满断档的后一半 —— 站长 2026-10-10 截图：
  * 18:16 到 20:36 没有数据，色带却从 19:30 左右就是绿的，下面折线 20:38 才开始。
+ *
+ * 给了 `edges` 时，首尾两格离横轴边缘不超过 `EDGE_FILL_CELLS` 个常规点距就铺到边缘：样本不会正好落在边缘上，
+ * 最新一行还要晚一个采样间隔加后端缓存，不铺的话两端总空着几像素（站长 2026-11-30 截图）。再远就是真没数据，照旧留空。
  */
 export function resolveLossCellSpans(
   times: number[],
   loss: Array<number | null>,
+  edges: { start?: number; end?: number } = {},
 ): Array<[number, number] | null> {
   const gaps: number[] = [];
   for (let index = 1; index < times.length; index += 1) {
@@ -86,7 +103,8 @@ export function resolveLossCellSpans(
   }
   gaps.sort((left, right) => left - right);
   // 取偏小的那个中位数：只有两三个间隔、其中一个是断档时，别让断档本身成了「常规点距」。
-  const half = (gaps[Math.floor((gaps.length - 1) / 2)] ?? 0) / 2;
+  const typical = gaps[Math.floor((gaps.length - 1) / 2)] ?? 0;
+  const half = typical / 2;
 
   const reach = (time: number, neighbor: number | undefined, neighborHasData: boolean) => {
     if (neighbor == null) return half;
@@ -94,13 +112,26 @@ export function resolveLossCellSpans(
     return neighborHasData ? toMidpoint : Math.min(toMidpoint, half);
   };
 
-  return times.map((time, index) => {
+  const spans = times.map((time, index): [number, number] | null => {
     if (loss[index] == null) return null;
     return [
       time - reach(time, times[index - 1], loss[index - 1] != null),
       time + reach(time, times[index + 1], loss[index + 1] != null),
     ];
   });
+
+  const maxFill = typical * EDGE_FILL_CELLS;
+  const first = spans.findIndex((span) => span != null);
+  const last = spans.findLastIndex((span) => span != null);
+  const firstSpan = spans[first];
+  const lastSpan = spans[last];
+  if (firstSpan && edges.start != null && times[first] - edges.start <= maxFill) {
+    firstSpan[0] = Math.min(firstSpan[0], edges.start);
+  }
+  if (lastSpan && edges.end != null && edges.end - times[last] <= maxFill) {
+    lastSpan[1] = Math.max(lastSpan[1], edges.end);
+  }
+  return spans;
 }
 
 /** 丢包百分比：不足 1% 时保留一位小数，否则取整，免得每行都拖着 0.0%。 */
